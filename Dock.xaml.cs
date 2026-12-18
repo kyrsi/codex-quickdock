@@ -1,0 +1,312 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace QuickDock;
+
+internal record Row(string Primary, string Secondary, string Badge, string Tip, string Target, bool Create);
+
+public partial class Dock : UserControl
+{
+    IReadOnlyList<Project> projects;
+    readonly bool discoverProjects;
+    readonly Action<string> navigate;
+    readonly CancellationToken token;
+    IReadOnlyList<Session>? sessions;
+    ActivitySnapshot activity = new([], 0, 0, null);
+    bool checking;
+    long nextPoll;
+    Mode preferred, action;
+    bool loading, ignoreText;
+    string? failure;
+    DateTime refreshed;
+    internal event Action? LayoutChanged;
+    internal event Action<int>? AdjustWidth;
+    internal event Action? Minimize, Quit;
+    internal int PanelHeight => Results.Visibility == Visibility.Visible
+        ? 88 + 37 + (Choices.Items.Count == 0 ? 60 : Math.Min(4, Choices.Items.Count) * 46)
+        : 88;
+
+    internal Dock(IReadOnlyList<Project> projects, Action<string> navigate, CancellationToken token,
+        IReadOnlyList<Session>? initialSessions = null, ActivitySnapshot? initialActivity = null)
+    {
+        this.projects = projects;
+        discoverProjects = projects.Count == 0;
+        this.navigate = navigate;
+        this.token = token;
+        sessions = initialSessions;
+        if (initialActivity != null) activity = initialActivity;
+        if (sessions != null) refreshed = DateTime.UtcNow;
+        InitializeComponent();
+        Theme.Apply(this);
+        UpdateTabs(Mode.New);
+    }
+
+    void UpdateTabs(Mode mode)
+    {
+        action = mode;
+        foreach (var button in new[] { New, Recent, Running })
+        {
+            var selected = (string)button.Tag == mode.ToString();
+            button.Background = selected ? (Brush)Resources["Tint"] : Brushes.Transparent;
+            button.Foreground = (Brush)Resources[selected ? "Accent" : "Muted"];
+        }
+        Hint.Text = mode == Mode.New ? "输入项目名或指令" : "搜索项目或对话";
+        Hint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void Switch(object sender, RoutedEventArgs e)
+    {
+        preferred = Enum.Parse<Mode>((string)((Button)sender).Tag);
+        var clean = JumpLogic.Parse(Query.Text, preferred).Query;
+        if (clean != Query.Text) SetText(clean);
+        ShowList();
+        Query.Focus();
+    }
+
+    void SetText(string value)
+    {
+        ignoreText = true;
+        Query.Text = value;
+        Query.CaretIndex = value.Length;
+        ignoreText = false;
+    }
+
+    void Typed(object sender, TextChangedEventArgs e)
+    {
+        if (!ignoreText) ShowList();
+    }
+
+    void ShowList()
+    {
+        var command = JumpLogic.Parse(Query.Text, preferred);
+        UpdateTabs(command.Action);
+        Results.Visibility = Visibility.Visible;
+        if (action != Mode.New && !loading && DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(30))
+            Load();
+        Populate(command.Query);
+    }
+
+    static string NormalizePath(string cwd) =>
+        (cwd.StartsWith(@"\\?\") ? cwd[4..] : cwd).Replace('/', '\\').TrimEnd('\\');
+
+    static string ShortPath(string path)
+    {
+        var parts = NormalizePath(path).Split('\\');
+        return parts.Length > 3 ? "…\\" + string.Join('\\', parts[^2..]) : path;
+    }
+
+    void Populate(string key)
+    {
+        var matched = JumpLogic.Match(key, projects);
+        if (action == Mode.New)
+        {
+            var rows = matched.Select(p => new Row(p.Label, ShortPath(p.Path), "新建", p.Path, p.Path, true)).ToList();
+            Present(rows, rows.Count == 1 ? "在此项目中新建" : $"选择项目 · {rows.Count}",
+                projects.Count == 0 ? loading ? "正在从本机 Codex 发现项目…" : failure ?? "暂无项目，请检查 local/projects.json。"
+                    : "未找到项目，试试项目名或目录名。");
+            return;
+        }
+        var label = action == Mode.Recent ? "最近" : "运行中";
+        if (sessions == null || failure != null)
+        {
+            Present([], label, failure ?? "正在从本机 Codex 读取会话…");
+            return;
+        }
+        var filtered = new List<Row>();
+        foreach (var s in sessions)
+        {
+            var running = activity.Running(s);
+            if (action == Mode.Running && !running) continue;
+            var cwd = NormalizePath(s.Cwd);
+            var project = projects.FirstOrDefault(p => NormalizePath(p.Path).Equals(cwd, StringComparison.OrdinalIgnoreCase));
+            var name = project?.Label ?? Path.GetFileName(cwd);
+            if (key.Length > 0 && !(project != null && matched.Contains(project))
+                && !name.Contains(key, StringComparison.OrdinalIgnoreCase)
+                && !s.Title.Contains(key, StringComparison.OrdinalIgnoreCase)) continue;
+            var title = string.IsNullOrWhiteSpace(s.Title) ? "未命名对话" : s.Title;
+            var date = DateTimeOffset.FromUnixTimeSeconds(s.UpdatedAt).ToLocalTime();
+            filtered.Add(new Row(title, name, running ? "活动中" : date.ToString("MM/dd HH:mm"),
+                $"{title}\n{cwd}", s.Id, false));
+        }
+        var message = "没有匹配的对话。";
+        var heading = $"{label} · {filtered.Count}";
+        if (action == Mode.Running)
+        {
+            if (activity.Error != null)
+            {
+                heading += " · 状态不完整";
+                message = activity.Error + " 可在 Codex 按 Ctrl+Alt+U 查看活动。";
+            }
+            else if (key.Length == 0)
+            {
+                message = activity.Known == 0 && sessions.Count > 0
+                    ? "本机会话暂无可读取的轮次状态。" : "目前没有检测到正在运行的本地对话。";
+            }
+        }
+        Present(filtered, heading, message);
+        if (action == Mode.Running)
+            Heading.ToolTip = activity.Error ?? $"每两秒检查当前列表。{activity.Unconfirmed} 条缺少开始时间或早于本次系统启动的记录未计入。";
+    }
+
+    void Present(List<Row> rows, string heading, string message)
+    {
+        Heading.Text = heading;
+        Heading.ToolTip = null;
+        if (Choices.ItemsSource is not List<Row> previous || !previous.SequenceEqual(rows))
+        {
+            var selection = Choices.SelectedItem as Row;
+            Choices.ItemsSource = rows;
+            Choices.SelectedIndex = rows.Count == 1 ? 0 : rows.FindIndex(r => selection != null && r.Target == selection.Target);
+            if (rows.Count > 0) Choices.ScrollIntoView(Choices.SelectedItem ?? rows[0]);
+        }
+        Message.Text = rows.Count == 0 ? message : "";
+        Message.IsHitTestVisible = false;
+        LayoutChanged?.Invoke();
+    }
+
+    internal async void Load()
+    {
+        if (loading) return;
+        loading = true;
+        refreshed = DateTime.UtcNow;
+        failure = null;
+        try
+        {
+            var list = await SessionSource.LoadAsync(token);
+            activity = await Task.Run(() => ActivityIndex.Read(list, token), token);
+            sessions = list;
+            if (discoverProjects)
+            {
+                projects = list.Select(s => NormalizePath(s.Cwd))
+                    .Where(p => p.Length >= 3 && char.IsAsciiLetter(p[0]) && Path.IsPathFullyQualified(p))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(p => new Project(Path.GetFileName(p), p)).ToArray();
+            }
+            refreshed = DateTime.UtcNow;
+            nextPoll = Environment.TickCount64 + 2000;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            failure = ex is IOException or TimeoutException ? ex.Message + " 点击刷新重试。" : "读取失败，请检查 Codex 后刷新。";
+        }
+        finally { loading = false; }
+        if (!token.IsCancellationRequested && Results.Visibility == Visibility.Visible && (action != Mode.New || discoverProjects))
+            Populate(JumpLogic.Parse(Query.Text, preferred).Query);
+    }
+
+    internal async void RefreshActivity()
+    {
+        if (Results.Visibility != Visibility.Visible || action != Mode.Running || loading || checking ||
+            Environment.TickCount64 < nextPoll || token.IsCancellationRequested) return;
+        nextPoll = Environment.TickCount64 + 2000;
+        if (DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(30))
+        {
+            Load();
+            return;
+        }
+        var list = sessions;
+        if (list == null) return;
+        checking = true;
+        try
+        {
+            var snapshot = await Task.Run(() => ActivityIndex.Read(list, token), token);
+            if (list != sessions || loading || token.IsCancellationRequested) return;
+            activity = snapshot;
+            if (action == Mode.Running && Results.Visibility == Visibility.Visible)
+                Populate(JumpLogic.Parse(Query.Text, preferred).Query);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { checking = false; }
+    }
+
+    void Reload(object sender, RoutedEventArgs e)
+    {
+        if (action != Mode.New || discoverProjects) Load();
+        ShowList();
+    }
+
+    internal void CloseResults()
+    {
+        Results.Visibility = Visibility.Collapsed;
+        LayoutChanged?.Invoke();
+    }
+
+    void CloseList(object sender, RoutedEventArgs e) => CloseResults();
+
+    void Go(object sender, RoutedEventArgs e)
+    {
+        if (Results.Visibility != Visibility.Visible) ShowList();
+        if (Choices.SelectedItem is Row item) Open(item);
+        else if (Choices.Items.Count > 0) Heading.Text = "请点选，或用 ↑ ↓ 选择后回车";
+    }
+
+    void Open(Row item)
+    {
+        if (item.Create && !Directory.Exists(item.Target))
+        {
+            Heading.Text = "项目目录不可用，请检查路径";
+            return;
+        }
+        try
+        {
+            navigate(item.Create ? JumpLogic.NewLink(item.Target) : JumpLogic.ThreadLink(item.Target));
+            SetText("");
+            preferred = Mode.New;
+            UpdateTabs(preferred);
+            CloseResults();
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Heading.Text = "跳转失败，请检查 Codex 链接";
+            Heading.ToolTip = ex.Message;
+        }
+    }
+
+    void ChooseMouse(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(Choices, (DependencyObject)e.OriginalSource)
+            is ListBoxItem { DataContext: Row item }) Open(item);
+    }
+
+    void HandleKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Escape) CloseResults();
+        else if (e.OriginalSource is Button) return;
+        else if (e.Key is Key.Enter) Go(sender, e);
+        else if (e.Key is Key.Up or Key.Down)
+        {
+            if (Results.Visibility != Visibility.Visible) ShowList();
+            var n = Choices.Items.Count;
+            if (n > 0)
+            {
+                var old = Choices.SelectedIndex;
+                Choices.SelectedIndex = e.Key == Key.Down ? (old + 1) % n : old <= 0 ? n - 1 : old - 1;
+                Choices.ScrollIntoView(Choices.SelectedItem);
+            }
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    void OpenOptions(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = Menu, Placement = PlacementMode.Top };
+        void Add(string text, Action click)
+        {
+            var option = new MenuItem { Header = text };
+            option.Click += (_, _) => click();
+            menu.Items.Add(option);
+        }
+        Add("收起为小按钮", () => { CloseResults(); Minimize?.Invoke(); });
+        Add("缩窄输入框", () => AdjustWidth?.Invoke(-16));
+        Add("加宽输入框", () => AdjustWidth?.Invoke(16));
+        menu.Items.Add(new Separator());
+        Add("退出 QuickDock", () => Quit?.Invoke());
+        menu.IsOpen = true;
+    }
+}

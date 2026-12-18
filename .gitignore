@@ -1,0 +1,13 @@
+bin/
+obj/
+local/
+dist/
+*.user
+*.status
+*.pdb
+*.zip
+.vs/
+.env*
+test.txt
+rest.png
+list.png
