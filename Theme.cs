@@ -12,8 +12,11 @@ internal static class Theme
     {
         if (Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-            "AppsUseLightTheme", 1) is not 0) return;
+            "AppsUseLightTheme", 1) is 0) ApplyDark(dock);
+    }
 
+    internal static void ApplyDark(UserControl dock)
+    {
         void Gray(string key, byte level)
         {
             var brush = new SolidColorBrush(Color.FromRgb(level, level, level));
@@ -31,5 +34,7 @@ internal static class Theme
         Gray("Accent", 0xFA);
         Gray("Action", 0xFF);
         Gray("OnAction", 0x00);
+        Gray("ControlFill", 0x29);
+        dock.Resources["ExitHover"] = new SolidColorBrush(Color.FromRgb(255, 155, 146));
     }
 }

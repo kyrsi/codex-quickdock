@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -24,9 +23,15 @@ public partial class Dock : UserControl
     string? failure;
     DateTime refreshed;
     internal event Action? LayoutChanged;
-    internal event Action<int>? AdjustWidth;
-    internal event Action? Minimize, Quit;
-    internal int PanelHeight => Results.Visibility == Visibility.Visible
+    const int DefaultWidth = 328, Narrowest = 224, Widest = 416;
+    int panelWidth = DefaultWidth;
+    bool restoreResults;
+    bool OptionsOpen => Options.Visibility == Visibility.Visible;
+    internal event Action? Quit;
+    internal int PanelWidth => Compact.Visibility == Visibility.Visible ? 36 : panelWidth;
+    internal int PanelHeight => Compact.Visibility == Visibility.Visible ? 32
+        : OptionsOpen ? 88 + 127
+        : Results.Visibility == Visibility.Visible
         ? 88 + 37 + (Choices.Items.Count == 0 ? 60 : Math.Min(4, Choices.Items.Count) * 46)
         : 88;
 
@@ -43,6 +48,13 @@ public partial class Dock : UserControl
         InitializeComponent();
         Theme.Apply(this);
         UpdateTabs(Mode.New);
+        UpdateWidth();
+        Query.GotKeyboardFocus += (_, _) => DismissOptions();
+        IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin && OptionsOpen)
+                Dispatcher.BeginInvoke(new Action(() => { if (!IsKeyboardFocusWithin) DismissOptions(); }));
+        };
     }
 
     void UpdateTabs(Mode mode)
@@ -82,6 +94,7 @@ public partial class Dock : UserControl
 
     void ShowList()
     {
+        if (OptionsOpen) SetOptions(false);
         var command = JumpLogic.Parse(Query.Text, preferred);
         UpdateTabs(command.Action);
         Results.Visibility = Visibility.Visible;
@@ -240,6 +253,7 @@ public partial class Dock : UserControl
 
     void Go(object sender, RoutedEventArgs e)
     {
+        if (OptionsOpen) { DismissOptions(); Query.Focus(); return; }
         if (Results.Visibility != Visibility.Visible) ShowList();
         if (Choices.SelectedItem is Row item) Open(item);
         else if (Choices.Items.Count > 0) Heading.Text = "请点选，或用 ↑ ↓ 选择后回车";
@@ -275,6 +289,16 @@ public partial class Dock : UserControl
 
     void HandleKey(object sender, KeyEventArgs e)
     {
+        if (OptionsOpen)
+        {
+            if (e.Key == Key.Escape)
+            {
+                DismissOptions();
+                Query.Focus();
+                e.Handled = true;
+            }
+            return;
+        }
         if (e.Key is Key.Escape) CloseResults();
         else if (e.OriginalSource is Button) return;
         else if (e.Key is Key.Enter) Go(sender, e);
@@ -295,18 +319,62 @@ public partial class Dock : UserControl
 
     void OpenOptions(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = Menu, Placement = PlacementMode.Top };
-        void Add(string text, Action click)
-        {
-            var option = new MenuItem { Header = text };
-            option.Click += (_, _) => click();
-            menu.Items.Add(option);
-        }
-        Add("收起为小按钮", () => { CloseResults(); Minimize?.Invoke(); });
-        Add("缩窄输入框", () => AdjustWidth?.Invoke(-16));
-        Add("加宽输入框", () => AdjustWidth?.Invoke(16));
-        menu.Items.Add(new Separator());
-        Add("退出 QuickDock", () => Quit?.Invoke());
-        menu.IsOpen = true;
+        if (OptionsOpen) { DismissOptions(); Query.Focus(); return; }
+        restoreResults = Results.Visibility == Visibility.Visible;
+        Results.Visibility = Visibility.Collapsed;
+        SetOptions(true);
+        LayoutChanged?.Invoke();
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            ResetWidth.Focus();
     }
+
+    void SetOptions(bool open)
+    {
+        Options.Visibility = CloseGlyph.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        CommandGlyph.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        Menu.Background = open ? (Brush)Resources["Tint"] : Brushes.Transparent;
+        Menu.ToolTip = open ? "关闭设置 (Esc)" : "QuickDock 设置";
+    }
+
+    internal void DismissOptions()
+    {
+        if (!OptionsOpen) return;
+        SetOptions(false);
+        if (restoreResults) ShowList();
+        else LayoutChanged?.Invoke();
+    }
+
+    void ChangeWidth(object sender, RoutedEventArgs e)
+    {
+        panelWidth = sender == ResetWidth ? DefaultWidth
+            : Math.Clamp(panelWidth + (sender == Widen ? 16 : -16), Narrowest, Widest);
+        if ((panelWidth == Narrowest && Narrow.IsKeyboardFocused) || (panelWidth == Widest && Widen.IsKeyboardFocused))
+            ResetWidth.Focus();
+        UpdateWidth();
+        LayoutChanged?.Invoke();
+    }
+
+    void UpdateWidth()
+    {
+        WidthValue.Text = panelWidth.ToString();
+        Narrow.IsEnabled = panelWidth > Narrowest;
+        Widen.IsEnabled = panelWidth < Widest;
+    }
+
+    internal void Collapse(bool value)
+    {
+        if (value)
+        {
+            SetOptions(false);
+            Results.Visibility = Visibility.Collapsed;
+        }
+        Compact.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        Panel.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+        LayoutChanged?.Invoke();
+        if (!value) Query.Focus();
+    }
+
+    void ShrinkDock(object sender, RoutedEventArgs e) => Collapse(true);
+    void ExpandDock(object sender, RoutedEventArgs e) => Collapse(false);
+    void ExitDock(object sender, RoutedEventArgs e) => Quit?.Invoke();
 }

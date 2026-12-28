@@ -13,9 +13,17 @@ QuickDock 是一款非官方桌面辅助工具。它用 Windows 浮层贴在 Cod
 1. 从 [Releases](https://github.com/kyrsi/codex-quickdock/releases) 下载 Windows 压缩包，解压到可写文件夹并保留目录结构。也可以按下文从源码构建。
 2. 打开 Codex 主窗口，再在文件资源管理器中双击 `Start.cmd`。左下角会出现输入框。第一次加载会话可能需要几秒。
 3. 输入项目名，例如 `Paperlight`，然后按回车。匹配到多个项目时，请点选，或按 ↑ ↓ 选择后回车。新对话保持空白，不会自动提交消息。
-4. 按 Esc 收起列表。点击输入框左边的 `>_` 可以调宽、缩窄、收起或退出。也可双击 `Stop.cmd` 退出。
+4. 点击输入框左边的 `>_` 展开设置。点「−」「＋」调整面板宽度，点中间的数字恢复默认宽度。按 Esc 返回搜索列表，再按一次收起列表。
+5. 在设置中选择「收起为小按钮」可以临时让出侧栏，点小按钮即可展开。选择「退出 QuickDock」或双击 `Stop.cmd` 可以关闭程序。
 
 关闭 Codex 主窗口后，QuickDock 随之退出。下次打开 Codex 时需再启动一次。它不注册开机自启。
+
+<details>
+<summary>查看设置面板</summary>
+
+<img src="docs/settings-panel.png" width="328" alt="面板宽度调节、收起和退出操作">
+
+</details>
 
 ## 常用操作
 

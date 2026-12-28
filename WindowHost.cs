@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
@@ -59,10 +58,6 @@ internal sealed class WindowHost : IDisposable
     readonly HwndSource source;
     readonly nint parent;
     readonly Dock dock;
-    readonly Button small;
-    readonly Grid root;
-    int width = 328;
-    bool compact;
     internal (int X, int Y, int W, int H) Bounds { get; private set; }
     internal bool Attached => !source.IsDisposed && GetWindow(source.Handle, 4 /* GW_OWNER */) == parent;
     internal bool Visible => Attached && IsWindowVisible(source.Handle);
@@ -91,32 +86,11 @@ internal sealed class WindowHost : IDisposable
         source = new HwndSource(settings);
         source.SizeToContent = SizeToContent.Manual;
         source.Disposed += (_, _) => Closed?.Invoke();
-        small = new Button
-        {
-            Content = "›_", FontSize = 15, ToolTip = "展开 QuickDock",
-            Background = (System.Windows.Media.Brush)dock.Resources["Surface"],
-            Foreground = (System.Windows.Media.Brush)dock.Resources["Ink"],
-            BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand,
-            Visibility = Visibility.Collapsed
-        };
-        small.Click += (_, _) => Collapse(false);
-        root = new Grid { Children = { dock, small } };
-        source.RootVisual = root;
+        source.RootVisual = dock;
         dock.LayoutChanged += Position;
-        dock.Minimize += () => Collapse(true);
-        dock.AdjustWidth += delta => { width = Math.Clamp(width + delta, 224, 416); Position(); };
         dock.Quit += () => Closed?.Invoke();
         if (!Attached) throw new InvalidOperationException("未能将 QuickDock 连接到 Codex 窗口。");
         Position();
-    }
-
-    internal void Collapse(bool value)
-    {
-        compact = value;
-        dock.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-        small.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-        Position();
-        if (!value) dock.Query.Focus();
     }
 
     internal void Position()
@@ -138,8 +112,8 @@ internal sealed class WindowHost : IDisposable
         int Px(int n) => (int)Math.Round(n * scale);
         var ownerScale = GetDpiForWindow(parent) / 96.0;
         var x = (int)Math.Round(10 * ownerScale);
-        var w = Math.Max(1, Math.Min(Px(compact ? 36 : width), rect.Right - x * 2));
-        var h = Math.Max(1, Math.Min(Px(compact ? 32 : dock.PanelHeight), rect.Bottom - Px(64)));
+        var w = Math.Max(1, Math.Min(Px(dock.PanelWidth), rect.Right - x * 2));
+        var h = Math.Max(1, Math.Min(Px(dock.PanelHeight), rect.Bottom - Px(64)));
         var y = Math.Max(0, rect.Bottom - (int)Math.Round(56 * ownerScale) - h);
         var left = origin.X + x;
         var top = origin.Y + y;

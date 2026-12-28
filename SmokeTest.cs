@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -100,10 +101,44 @@ internal static class SmokeTest
             "turn index shows running chat despite notLoaded app-server status");
         Click(go);
         Verify(link == "codex://threads/" + id, "existing thread link");
-        host.Collapse(true);
+        Click(dock.Menu);
+        Picture("settings.png");
+        Verify(dock.Options.Visibility == Visibility.Visible && host.Bounds.Y + host.Bounds.H == rest.Y + rest.H,
+            "settings open upwards");
+        Click(dock.Narrow);
+        Verify(dock.PanelWidth == 312 && dock.WidthValue.Text == "312" && dock.Options.Visibility == Visibility.Visible,
+            "shrink without closing settings");
+        for (int i = 0; i < 10; i++) Click(dock.Narrow);
+        Picture("settings-small.png");
+        Verify(dock.PanelWidth == 224 && !dock.Narrow.IsEnabled, "minimum width");
+        for (int i = 0; i < 15; i++) Click(dock.Widen);
+        Verify(dock.PanelWidth == 416 && !dock.Widen.IsEnabled, "maximum width");
+        Click(dock.ResetWidth);
+        Verify(dock.PanelWidth == 328 && dock.Widen.IsEnabled && dock.Narrow.IsEnabled, "restore default width");
+        Click(dock.MinimizeButton);
+        Picture("compact.png");
         Verify(host.Bounds.H < rest.H, "collapse");
-        host.Collapse(false);
-        Verify(host.Bounds == rest, "expand");
+        Click(dock.Compact);
+        Verify(host.Bounds == rest && dock.Options.Visibility == Visibility.Collapsed, "expand and dismiss settings");
+        Click(dock.Recent);
+        dock.Query.Text = "DemoAI";
+        Click(dock.Menu);
+        Verify(dock.Results.Visibility == Visibility.Collapsed, "settings replace results");
+        link = "";
+        Click(go);
+        Verify(link == "" && dock.Results.Visibility == Visibility.Visible && dock.Query.Text == "DemoAI"
+            && dock.Choices.Items.Count == 1 && ((Row)dock.Choices.Items[0]).Target == id, "return to query without stale jump");
+        Click(dock.Menu);
+        Click(dock.Running);
+        Verify(dock.Options.Visibility == Visibility.Collapsed && dock.Results.Visibility == Visibility.Visible,
+            "mode switch replaces settings");
+        Click(dock.Menu);
+        var esc = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(dock), 0, Key.Escape)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        dock.Menu.RaiseEvent(esc);
+        Verify(esc.Handled && dock.Options.Visibility == Visibility.Collapsed && dock.Results.Visibility == Visibility.Visible
+               && dock.Query.Text == "DemoAI", "escape restores search");
+        dock.CloseResults();
         MoveWindow(parent.Handle, -31500, -31000, 1050, 800, false);
         host.Position();
         CheckPosition();
@@ -112,6 +147,18 @@ internal static class SmokeTest
         host.Position();
         Verify(rest.Y - host.Bounds.Y == 80 && host.Bounds.X == rest.X, "anchor on move and resize");
         CheckPosition();
+        bool quit = false;
+        dock.Quit += () => quit = true;
+        Theme.ApplyDark(dock);
+        dock.Query.Text = "";
+        Click(dock.New);
+        dock.CloseResults();
+        Click(dock.Menu);
+        Picture("settings-dark.png");
+        Verify(((SolidColorBrush)dock.Background).Color.R == 0x21 && dock.WidthValue.Text == "328",
+            "dark settings theme");
+        Click(dock.ExitButton);
+        Verify(quit, "exit button requests shutdown");
         host.Dispose();
         Verify(!host.Attached && !parent.IsDisposed, "detach leaves parent intact");
         File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "test.txt"), lines);

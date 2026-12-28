@@ -14,6 +14,8 @@
     <SolidColorBrush x:Key="Accent" Color="#181818"/>
     <SolidColorBrush x:Key="Action" Color="#000000"/>
     <SolidColorBrush x:Key="OnAction" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ControlFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ExitHover" Color="#B42318"/>
     <Style x:Key="Glyph" TargetType="Path">
       <Setter Property="Width" Value="16"/>
       <Setter Property="Height" Value="16"/>
@@ -43,13 +45,33 @@
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.65"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.32"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="Option" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="Height" Value="35"/>
+    </Style>
   </UserControl.Resources>
-  <Border BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="13" Padding="7,6">
+  <Grid>
+  <Button x:Name="Compact" Visibility="Collapsed" Click="ExpandDock" ToolTip="展开 QuickDock" AutomationProperties.Name="展开 QuickDock">
+    <Button.Template>
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="Pill" Background="{DynamicResource Surface}" BorderThickness="1" BorderBrush="{DynamicResource Edge}" CornerRadius="13">
+          <Path Style="{StaticResource Glyph}" Data="M1.5,3.5 L6,8 L1.5,12.5 M8,12.5 H14.5"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="{DynamicResource Tint}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Button.Template>
+  </Button>
+  <Border x:Name="Panel" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="13" Padding="7,6">
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="37"/><RowDefinition Height="7"/><RowDefinition Height="30"/></Grid.RowDefinitions>
       <Grid x:Name="Results" Visibility="Collapsed" Margin="0,0,0,3">
@@ -136,10 +158,61 @@
         <TextBlock x:Name="Message" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" Margin="8,1" FontSize="14" Foreground="{DynamicResource Muted}"/>
         <Border Grid.Row="2" Background="{DynamicResource Edge}"/>
       </Grid>
+      <Grid x:Name="Options" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="39"/><RowDefinition Height="35"/><RowDefinition Height="9"/>
+          <RowDefinition Height="35"/><RowDefinition Height="9"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="9,0,4,0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Path Style="{StaticResource Glyph}" Stroke="{DynamicResource Muted}"
+                  Data="M1,2.5 V13.5 M15,2.5 V13.5 M3.5,8 H12.5 M6,5.5 L3.5,8 L6,10.5 M10,5.5 L12.5,8 L10,10.5"/>
+            <TextBlock Text="面板宽度" VerticalAlignment="Center" FontSize="14" Margin="10,0,0,0"/>
+          </StackPanel>
+          <Border HorizontalAlignment="Right" VerticalAlignment="Center" Height="30" Background="{DynamicResource ControlFill}"
+                  BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="9">
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="Narrow" Click="ChangeWidth" Width="28" ToolTip="缩窄面板" AutomationProperties.Name="缩窄面板">
+                <Path Style="{StaticResource Glyph}" Data="M3,8 H13"/>
+              </Button>
+              <Button x:Name="ResetWidth" Click="ChangeWidth" Width="42" FontSize="13" ToolTip="恢复默认宽度" AutomationProperties.Name="恢复默认宽度">
+                <TextBlock x:Name="WidthValue" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Ink}"/>
+              </Button>
+              <Button x:Name="Widen" Click="ChangeWidth" Width="28" ToolTip="加宽面板" AutomationProperties.Name="加宽面板">
+                <Path Style="{StaticResource Glyph}" Data="M3,8 H13 M8,3 V13"/>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Grid>
+        <Button x:Name="MinimizeButton" Grid.Row="1" Style="{StaticResource Option}" Click="ShrinkDock" AutomationProperties.Name="收起为小按钮">
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Glyph}" Data="M1.5,3.5 Q1.5,2 3,2 H13 Q14.5,2 14.5,3.5 V12.5 Q14.5,14 13,14 H3 Q1.5,14 1.5,12.5 Z M4.5,8.5 V11 H7 M4.5,11 L9,6.5"/>
+            <TextBlock Text="收起为小按钮" Margin="10,0,0,0"/>
+          </StackPanel>
+        </Button>
+        <Border Grid.Row="2" Height="1" Margin="8,0" Background="{DynamicResource Edge}"/>
+        <Button x:Name="ExitButton" Grid.Row="3" Click="ExitDock" AutomationProperties.Name="退出 QuickDock">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource Option}">
+              <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource ExitHover}"/></Trigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Glyph}" Data="M7,2 H3.5 Q2,2 2,3.5 V12.5 Q2,14 3.5,14 H7 M6,8 H14.5 M11,4.5 L14.5,8 L11,11.5"/>
+            <TextBlock Text="退出 QuickDock" Margin="10,0,0,0"/>
+          </StackPanel>
+        </Button>
+        <Border Grid.Row="4" Height="1" Background="{DynamicResource Edge}"/>
+      </Grid>
       <Grid Grid.Row="1">
         <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
-        <Button x:Name="Menu" Click="OpenOptions" ToolTip="调整宽度、收起或退出 QuickDock" AutomationProperties.Name="QuickDock 选项">
-          <Path Style="{StaticResource Glyph}" Data="M1.5,3.5 L6,8 L1.5,12.5 M8,12.5 H14.5"/>
+        <Button x:Name="Menu" Height="29" VerticalAlignment="Center" Click="OpenOptions" ToolTip="QuickDock 设置" AutomationProperties.Name="QuickDock 选项">
+          <Grid>
+            <Path x:Name="CommandGlyph" Style="{StaticResource Glyph}" Data="M1.5,3.5 L6,8 L1.5,12.5 M8,12.5 H14.5"/>
+            <Path x:Name="CloseGlyph" Visibility="Collapsed" Style="{StaticResource Glyph}" Data="M3,6 L8,11 L13,6"/>
+          </Grid>
         </Button>
         <TextBlock Grid.Column="1" x:Name="Hint" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6,0" FontSize="15" Foreground="{DynamicResource Secondary}"/>
         <TextBox x:Name="Query" Grid.Column="1" BorderThickness="0" Padding="4,0" FontSize="15" VerticalContentAlignment="Center"
@@ -181,4 +254,5 @@
       </UniformGrid>
     </Grid>
   </Border>
+  </Grid>
 </UserControl>
