@@ -16,6 +16,8 @@
     <SolidColorBrush x:Key="OnAction" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ControlFill" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ExitHover" Color="#B42318"/>
+    <SolidColorBrush x:Key="Blue" Color="#1576EC"/>
+    <BooleanToVisibilityConverter x:Key="DotVisibility"/>
     <Style x:Key="Glyph" TargetType="Path">
       <Setter Property="Width" Value="16"/>
       <Setter Property="Height" Value="16"/>
@@ -147,6 +149,9 @@
             <DataTemplate>
               <DockPanel ToolTip="{Binding Tip}">
                 <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding Badge}" FontSize="12" Foreground="{DynamicResource Secondary}" Margin="8,0,0,0"/>
+                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center"
+                         Fill="{DynamicResource Blue}" Visibility="{Binding BlueDot, Converter={StaticResource DotVisibility}}"
+                         ToolTip="已完成未读"/>
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock Text="{Binding Primary}" TextTrimming="CharacterEllipsis" FontSize="15" Foreground="{DynamicResource Ink}"/>
                   <TextBlock Text="{Binding Secondary}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}" FontSize="12" Margin="0,1,0,0"/>
@@ -232,23 +237,29 @@
         </Button>
       </Grid>
       <Border Grid.Row="2" Height="1" Background="{DynamicResource Edge}"/>
-      <UniformGrid Grid.Row="3" Columns="3">
+      <UniformGrid Grid.Row="3" Columns="4">
         <Button x:Name="New" Tag="New" Click="Switch" ToolTip="按项目新建空白对话" AutomationProperties.Name="新对话">
           <StackPanel Orientation="Horizontal">
-            <Path Style="{StaticResource Glyph}" Data="M8,2 V14 M2,8 H14"/>
-            <TextBlock Margin="5,0,0,0" Text="新对话"/>
+            <Path x:Name="NewGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,2 V14 M2,8 H14"/>
+            <TextBlock Text="新对话"/>
           </StackPanel>
         </Button>
         <Button x:Name="Recent" Tag="Recent" Click="Switch" ToolTip="打开最近使用的对话" AutomationProperties.Name="最近">
           <StackPanel Orientation="Horizontal">
-            <Path Style="{StaticResource Glyph}" Data="M8,1.5 A6.5,6.5 0 1 1 8,14.5 A6.5,6.5 0 1 1 8,1.5 Z M8,4.5 V8 L10.5,9.5"/>
-            <TextBlock Margin="5,0,0,0" Text="最近"/>
+            <Path x:Name="RecentGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,1.5 A6.5,6.5 0 1 1 8,14.5 A6.5,6.5 0 1 1 8,1.5 Z M8,4.5 V8 L10.5,9.5"/>
+            <TextBlock Text="最近"/>
           </StackPanel>
         </Button>
         <Button x:Name="Running" Tag="Running" Click="Switch" ToolTip="查看运行中的对话" AutomationProperties.Name="运行中">
           <StackPanel Orientation="Horizontal">
-            <Path Style="{StaticResource Glyph}" Data="M1,8 H4 L6.5,2 L9.5,14 L12,8 H15"/>
-            <TextBlock Margin="5,0,0,0" Text="运行中"/>
+            <Path x:Name="ActiveGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M1,8 H4 L6.5,2 L9.5,14 L12,8 H15"/>
+            <TextBlock Text="运行中"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="Completed" Tag="Completed" Click="Switch" ToolTip="已完成且仍有未读蓝点的对话" AutomationProperties.Name="已完成未读">
+          <StackPanel Orientation="Horizontal">
+            <Path x:Name="CompletedGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,1.5 A6.5,6.5 0 1 1 8,14.5 A6.5,6.5 0 1 1 8,1.5 Z M4.8,8 L7.1,10.3 L11.3,5.9"/>
+            <TextBlock Text="已完成"/>
           </StackPanel>
         </Button>
       </UniformGrid>

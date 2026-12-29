@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0dist\QuickDock.exe"
+start "" "%~dp0dist\QuickDock.exe" --follow

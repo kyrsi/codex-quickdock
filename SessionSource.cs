@@ -12,7 +12,7 @@ namespace QuickDock;
 
 // Running indicates an explicit "active" report. A separate app-server can
 // return "notLoaded" for a thread still running in the desktop application.
-internal sealed record Session(string Id, string Cwd, string Title, long UpdatedAt, bool Running);
+internal sealed record Session(string Id, string Cwd, string Title, long UpdatedAt, bool Running, bool? Unread = null);
 
 internal static class SessionSource
 {
@@ -20,7 +20,8 @@ internal static class SessionSource
     private sealed record ThreadStatus(string Type);
     private sealed record Entry(string Id, string Cwd, string? Name, long UpdatedAt,
                                 ThreadStatus Status, string? ParentThreadId);
-    private sealed record Page(Entry[]? Data, string? NextCursor);
+    private sealed record Receipt(JsonElement? FirstUnread);
+    private sealed record Page(Entry[]? Data, string? NextCursor, Dictionary<string, Receipt>? ReadStates);
     private sealed record RpcError(int Code);
     private sealed record Reply(JsonElement Id, string? Method, Page? Result, RpcError? Error);
 
@@ -96,7 +97,7 @@ internal static class SessionSource
             throw new EndOfStreamException($"Codex 在 {method} 返回前退出。");
         }
 
-        await RequestAsync("initialize", new { clientInfo = new { name = "quickdock", version = "0.2.1" } });
+        await RequestAsync("initialize", new { clientInfo = new { name = "quickdock", version = "0.2.4" } });
         await input.WriteLineAsync("""{"method":"initialized"}""".AsMemory(), token);
 
         var sessions = new List<Session>();
@@ -114,9 +115,13 @@ internal static class SessionSource
             });
             foreach (var entry in page.Data ?? throw new InvalidDataException("Codex 未返回会话列表。"))
             {
-                if (entry.ParentThreadId is null && ids.Add(entry.Id))
-                    sessions.Add(new Session(entry.Id, entry.Cwd, entry.Name ?? "",
-                        entry.UpdatedAt, entry.Status.Type == "active"));
+                if (entry.ParentThreadId is not null || !ids.Add(entry.Id)) continue;
+                // The receipt map is page-local. Missing entries are ineligible,
+                // while an eligible thread with a null firstUnread is read.
+                bool? unread = page.ReadStates != null && page.ReadStates.TryGetValue(entry.Id, out var receipt)
+                    ? receipt.FirstUnread.HasValue : null;
+                sessions.Add(new Session(entry.Id, entry.Cwd, entry.Name ?? "",
+                    entry.UpdatedAt, entry.Status.Type == "active", unread));
             }
             cursor = page.NextCursor;
             if (cursor is not null && !cursors.Add(cursor))

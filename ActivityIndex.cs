@@ -8,13 +8,16 @@ namespace QuickDock;
 // rollout files are read, and opening a nonexistent database never creates it.
 internal sealed record ActivitySnapshot(HashSet<string> Active, int Known, int Unconfirmed, string? Error)
 {
+    internal HashSet<string> Completed { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     internal bool Running(Session session) => session.Running || Active.Contains(session.Id);
+    internal bool FinishedUnread(Session session) =>
+        session.Unread == true && !Running(session) && Completed.Contains(session.Id);
 }
 
 internal static class ActivityIndex
 {
     const string Sql = """
-        SELECT status = 'inProgress', started_at, completed_at IS NULL
+        SELECT status = 'inProgress', started_at, completed_at IS NULL, status = 'completed'
         FROM thread_turns WHERE thread_id = ?1
         ORDER BY rollout_ordinal DESC LIMIT 1
         """;
@@ -58,6 +61,7 @@ internal static class ActivityIndex
             sqlite3_busy_timeout(db, 200);
             if (sqlite3_prepare_v2(db, Sql, -1, out stmt, 0) != 0) return Error("本机轮次索引不可用或格式已变化。");
             var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var completed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int known = 0, unconfirmed = 0;
             // An unfinished entry can survive a reboot. Do not impose a time
             // limit on long-running turns from the current Windows session.
@@ -71,6 +75,7 @@ internal static class ActivityIndex
                 if (result == Row)
                 {
                     known++;
+                    if (sqlite3_column_int64(stmt, 3) != 0) completed.Add(item.Id);
                     if (sqlite3_column_int64(stmt, 0) != 0 && sqlite3_column_int64(stmt, 2) != 0)
                     {
                         if (StartedThisBoot(sqlite3_column_int64(stmt, 1), boot)) active.Add(item.Id);
@@ -80,7 +85,7 @@ internal static class ActivityIndex
                 else if (result != Done) return Error("本机轮次状态暂时不可用，正在重试。");
                 sqlite3_reset(stmt);
             }
-            return new(active, known, unconfirmed, null);
+            return new ActivitySnapshot(active, known, unconfirmed, null) { Completed = completed };
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
         {

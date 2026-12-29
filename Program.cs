@@ -30,49 +30,52 @@ internal static class Program
             }
             using var stop = new EventWaitHandle(false, EventResetMode.AutoReset, StopEvent, out var created);
             if (!created) return 0;
-            var parent = WindowHost.FindCodex();
-            if (parent == 0)
-            {
-                Status("请先打开 Microsoft Store 版 Codex 主窗口，然后重启 QuickDock。");
-                return 2;
-            }
+            bool follow = args.Contains("--follow");
             var path = Path.Combine(Base, "local", "projects.json");
             if (!File.Exists(path) && new DirectoryInfo(Base).Name.Equals("dist", StringComparison.OrdinalIgnoreCase))
                 path = Path.GetFullPath(Path.Combine(Base, "..", "local", "projects.json"));
             var projects = File.Exists(path) ? JsonSerializer.Deserialize<Project[]>(File.ReadAllText(path)) ?? [] : [];
-            using var cancel = new CancellationTokenSource();
             var dispatcher = Dispatcher.CurrentDispatcher;
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
             void Navigate(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
-            var dock = new Dock(projects, Navigate, cancel.Token);
-            using var host = new WindowHost(parent, dock);
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
-            void Exit()
-            {
-                timer.Stop();
-                cancel.Cancel();
-                if (!dispatcher.HasShutdownStarted) dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
-            }
-            host.Closed += Exit;
-            long nextCheck = 0;
             string? latest = null;
-            timer.Tick += (_, _) =>
+            void Report(string message)
             {
-                if (stop.WaitOne(0)) { Exit(); return; }
-                host.Position();
-                if (host.Visible) dock.RefreshActivity();
+                var state = $"follow={follow} {message}";
+                if (latest != state) Status(state);
+                latest = state;
+            }
+            using var lifetime = new DockLifetime(follow, WindowHost.FindCodex,
+                token => new Dock(projects, Navigate, token), dock => dock.Load(), Report);
+            var timer = new DispatcherTimer();
+            var accountTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            accountTimer.Tick += (_, _) => lifetime.Host?.CheckProfile();
+            long nextCheck = 0;
+            void Tick()
+            {
+                if (stop.WaitOne(0) || lifetime.Stopped)
+                {
+                    accountTimer.Stop();
+                    timer.Stop();
+                    if (!dispatcher.HasShutdownStarted) dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                    return;
+                }
+                lifetime.Poll();
+                var host = lifetime.Host;
+                accountTimer.IsEnabled = host != null;
+                timer.Interval = TimeSpan.FromMilliseconds(host == null ? 1500 : 65);
+                if (host == null) { nextCheck = 0; return; }
                 if (Environment.TickCount64 >= nextCheck && host.Attached)
                 {
                     nextCheck = Environment.TickCount64 + 1500;
-                    var state = $"owned={host.Attached} shown={host.Visible} centerHit={host.InputExposed()} bounds={host.Bounds} projects={projects.Length}";
-                    if (state != latest) Status(state);
-                    latest = state;
+                    Report($"owned={host.Attached} shown={host.Visible} centerHit={host.InputExposed()} bounds={host.Bounds} projects={projects.Length}");
                 }
-            };
+            }
+            timer.Tick += (_, _) => Tick();
+            Tick();
+            if (lifetime.Stopped) return 2;
             timer.Start();
-            dock.Load();
             Dispatcher.Run();
-            host.Closed -= Exit;
             Status("stopped");
             return 0;
         }

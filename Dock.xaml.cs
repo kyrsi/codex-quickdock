@@ -6,7 +6,8 @@ using System.Windows.Media;
 
 namespace QuickDock;
 
-internal record Row(string Primary, string Secondary, string Badge, string Tip, string Target, bool Create);
+internal record Row(string Primary, string Secondary, string Badge, string Tip, string Target, bool Create,
+    bool BlueDot = false);
 
 public partial class Dock : UserControl
 {
@@ -28,6 +29,7 @@ public partial class Dock : UserControl
     bool restoreResults;
     bool OptionsOpen => Options.Visibility == Visibility.Visible;
     internal event Action? Quit;
+    internal int ExpandedWidth => panelWidth;
     internal int PanelWidth => Compact.Visibility == Visibility.Visible ? 36 : panelWidth;
     internal int PanelHeight => Compact.Visibility == Visibility.Visible ? 32
         : OptionsOpen ? 88 + 127
@@ -60,7 +62,7 @@ public partial class Dock : UserControl
     void UpdateTabs(Mode mode)
     {
         action = mode;
-        foreach (var button in new[] { New, Recent, Running })
+        foreach (var button in new[] { New, Recent, Running, Completed })
         {
             var selected = (string)button.Tag == mode.ToString();
             button.Background = selected ? (Brush)Resources["Tint"] : Brushes.Transparent;
@@ -98,7 +100,8 @@ public partial class Dock : UserControl
         var command = JumpLogic.Parse(Query.Text, preferred);
         UpdateTabs(command.Action);
         Results.Visibility = Visibility.Visible;
-        if (action != Mode.New && !loading && DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(30))
+        if (action != Mode.New && !loading &&
+            DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(action == Mode.Completed ? 5 : 30))
             Load();
         Populate(command.Query);
     }
@@ -123,7 +126,7 @@ public partial class Dock : UserControl
                     : "未找到项目，试试项目名或目录名。");
             return;
         }
-        var label = action == Mode.Recent ? "最近" : "运行中";
+        var label = action switch { Mode.Recent => "最近", Mode.Completed => "已完成未读", _ => "运行中" };
         if (sessions == null || failure != null)
         {
             Present([], label, failure ?? "正在从本机 Codex 读取会话…");
@@ -134,6 +137,8 @@ public partial class Dock : UserControl
         {
             var running = activity.Running(s);
             if (action == Mode.Running && !running) continue;
+            var blueDot = activity.FinishedUnread(s);
+            if (action == Mode.Completed && !blueDot) continue;
             var cwd = NormalizePath(s.Cwd);
             var project = projects.FirstOrDefault(p => NormalizePath(p.Path).Equals(cwd, StringComparison.OrdinalIgnoreCase));
             var name = project?.Label ?? Path.GetFileName(cwd);
@@ -143,7 +148,7 @@ public partial class Dock : UserControl
             var title = string.IsNullOrWhiteSpace(s.Title) ? "未命名对话" : s.Title;
             var date = DateTimeOffset.FromUnixTimeSeconds(s.UpdatedAt).ToLocalTime();
             filtered.Add(new Row(title, name, running ? "活动中" : date.ToString("MM/dd HH:mm"),
-                $"{title}\n{cwd}", s.Id, false));
+                $"{title}\n{cwd}", s.Id, false, blueDot));
         }
         var message = "没有匹配的对话。";
         var heading = $"{label} · {filtered.Count}";
@@ -160,9 +165,23 @@ public partial class Dock : UserControl
                     ? "本机会话暂无可读取的轮次状态。" : "目前没有检测到正在运行的本地对话。";
             }
         }
+        if (action == Mode.Completed)
+        {
+            if (activity.Error != null)
+                message = activity.Error + " 暂时无法判断完成状态。";
+            else if (sessions.Count > 0 && !sessions.Any(s => s.Unread.HasValue))
+                message = "当前 Codex 未提供未读回执，请更新桌面端后刷新。";
+            else if (sessions.Count > 0 && activity.Known == 0)
+                message = "暂时无法读取完成状态，请稍后刷新。";
+            else if (key.Length == 0)
+                message = "没有已完成但尚未查看的对话。";
+            if (loading) heading += " · 刷新中";
+        }
         Present(filtered, heading, message);
         if (action == Mode.Running)
             Heading.ToolTip = activity.Error ?? $"每两秒检查当前列表。{activity.Unconfirmed} 条缺少开始时间或早于本次系统启动的记录未计入。";
+        else if (action == Mode.Completed)
+            Heading.ToolTip = "只显示最后一轮已完成，且 Codex 仍标为未读的本地对话。";
     }
 
     void Present(List<Row> rows, string heading, string message)
@@ -214,9 +233,16 @@ public partial class Dock : UserControl
 
     internal async void RefreshActivity()
     {
-        if (Results.Visibility != Visibility.Visible || action != Mode.Running || loading || checking ||
+        if (Results.Visibility != Visibility.Visible || action is not (Mode.Running or Mode.Completed) || loading || checking ||
             Environment.TickCount64 < nextPoll || token.IsCancellationRequested) return;
         nextPoll = Environment.TickCount64 + 2000;
+        // Read receipts arrive with thread/list. Never infer read status
+        // from a local click or a completed turn alone.
+        if (action == Mode.Completed)
+        {
+            if (DateTime.UtcNow - refreshed >= TimeSpan.FromSeconds(10)) Load();
+            return;
+        }
         if (DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(30))
         {
             Load();
@@ -269,6 +295,7 @@ public partial class Dock : UserControl
         try
         {
             navigate(item.Create ? JumpLogic.NewLink(item.Target) : JumpLogic.ThreadLink(item.Target));
+            if (item.BlueDot) refreshed = DateTime.MinValue;
             SetText("");
             preferred = Mode.New;
             UpdateTabs(preferred);
@@ -357,6 +384,8 @@ public partial class Dock : UserControl
     void UpdateWidth()
     {
         WidthValue.Text = panelWidth.ToString();
+        var icons = panelWidth >= 296 ? Visibility.Visible : Visibility.Collapsed;
+        NewGlyph.Visibility = RecentGlyph.Visibility = ActiveGlyph.Visibility = CompletedGlyph.Visibility = icons;
         Narrow.IsEnabled = panelWidth > Narrowest;
         Widen.IsEnabled = panelWidth < Widest;
     }

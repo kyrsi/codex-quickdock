@@ -35,6 +35,7 @@ internal static class Theme
         Gray("Action", 0xFF);
         Gray("OnAction", 0x00);
         Gray("ControlFill", 0x29);
+        dock.Resources["Blue"] = new SolidColorBrush(Color.FromRgb(91, 169, 255));
         dock.Resources["ExitHover"] = new SolidColorBrush(Color.FromRgb(255, 155, 146));
     }
 }

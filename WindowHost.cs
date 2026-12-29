@@ -19,6 +19,11 @@ internal sealed class WindowHost : IDisposable
     [DllImport("user32.dll")] static extern bool ClientToScreen(nint window, ref NativePoint point);
     [DllImport("user32.dll")] static extern bool GetWindowRect(nint window, out Rect rect);
     [DllImport("user32.dll")] static extern nint WindowFromPoint(NativePoint point);
+    [DllImport("user32.dll")] static extern nint GetAncestor(nint window, uint flags);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out NativePoint point);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(nint window, ref NativePoint point);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] internal static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(nint window);
@@ -58,8 +63,10 @@ internal sealed class WindowHost : IDisposable
     readonly HwndSource source;
     readonly nint parent;
     readonly Dock dock;
+    internal ProfileMenu Profile { get; } = new();
     internal (int X, int Y, int W, int H) Bounds { get; private set; }
     internal bool Attached => !source.IsDisposed && GetWindow(source.Handle, 4 /* GW_OWNER */) == parent;
+    internal bool OwnerVisible => IsWindowVisible(parent);
     internal bool Visible => Attached && IsWindowVisible(source.Handle);
     internal bool InputExposed()
     {
@@ -88,9 +95,36 @@ internal sealed class WindowHost : IDisposable
         source.Disposed += (_, _) => Closed?.Invoke();
         source.RootVisual = dock;
         dock.LayoutChanged += Position;
-        dock.Quit += () => Closed?.Invoke();
-        if (!Attached) throw new InvalidOperationException("未能将 QuickDock 连接到 Codex 窗口。");
-        Position();
+        try
+        {
+            if (!Attached) throw new InvalidOperationException("未能将 QuickDock 连接到 Codex 窗口。");
+            Position();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    // No input interception. Only the foreground Codex window (or its own
+    // dock) is eligible. Only hit-test a new press, in owner coordinates.
+    internal void CheckProfile()
+    {
+        if (source.IsDisposed) return;
+        var foreground = GetForegroundWindow();
+        var active = foreground == parent || foreground == source.Handle;
+        bool down = active && GetAsyncKeyState(GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0 ? 2 : 1) < 0;
+        bool escape = active && Profile.Hidden && GetAsyncKeyState(0x1B /* VK_ESCAPE */) < 0;
+        bool onAccount = false;
+        if (Profile.NeedsHitTest(down) && GetCursorPos(out var pt) &&
+            GetAncestor(WindowFromPoint(pt), 2 /* GA_ROOT */) == parent &&
+            ScreenToClient(parent, ref pt) && GetClientRect(parent, out var area))
+        {
+            onAccount = ProfileMenu.InAccountRow(pt.X, area.Bottom - pt.Y,
+                GetDpiForWindow(parent) / 96.0, dock.ExpandedWidth);
+        }
+        if (Profile.Update(Environment.TickCount64, active, down, onAccount, escape)) Position();
     }
 
     internal void Position()
@@ -102,7 +136,7 @@ internal sealed class WindowHost : IDisposable
             if (Visible) SetWindowPos(source.Handle, 0, 0, 0, 0, 0, keepOrder | 0x83); // hide, no move/resize
             return;
         }
-        var show = IsWindowVisible(parent) &&
+        var show = !Profile.Hidden && IsWindowVisible(parent) &&
             (DwmGetWindowAttribute(parent, 14 /* DWMWA_CLOAKED */, out int cloaked, sizeof(int)) != 0 || cloaked == 0);
         NativePoint origin = default;
         if (!ClientToScreen(parent, ref origin)) return;
