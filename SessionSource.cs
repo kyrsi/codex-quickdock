@@ -97,7 +97,7 @@ internal static class SessionSource
             throw new EndOfStreamException($"Codex 在 {method} 返回前退出。");
         }
 
-        await RequestAsync("initialize", new { clientInfo = new { name = "quickdock", version = "0.2.4" } });
+        await RequestAsync("initialize", new { clientInfo = new { name = "quickdock", version = "0.2.6" } });
         await input.WriteLineAsync("""{"method":"initialized"}""".AsMemory(), token);
 
         var sessions = new List<Session>();

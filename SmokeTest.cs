@@ -253,7 +253,8 @@ internal static class SmokeTest
         Click(dock.Menu);
         Picture("completed-narrow.png");
         Verify(dock.PanelWidth == 224 && dock.CompletedGlyph.Visibility == Visibility.Collapsed &&
-               dock.Completed.ActualWidth >= 46, "all four labels fit in narrow mode");
+               dock.Tabs.Children.Cast<Button>().All(b => ((StackPanel)b.Content).DesiredSize.Width <= b.ActualWidth - 2),
+               "all five labels fit in narrow mode");
         dock.Query.Text = "Paperlight";
         Verify(dock.Choices.Items.Count == 1 && ((Row)dock.Choices.Items[0]).Target == paper,
             "completed project filter");
@@ -263,6 +264,50 @@ internal static class SmokeTest
         Click(dock.Send);
         Verify(link == "codex://threads/" + notes, "open selected unread conversation");
         inboxHost.Dispose();
+
+        link = "";
+        var groupChats = new[] { inbox[0], inbox[1] with { Title = "查看最近" },
+            inbox[0] with { Id = "other", Title = "同目录未分组" } };
+        const string layout = """
+            {"old":{"sections":[{"id":"old","name":"old","itemKeys":["codex:thread:local:foreign"]}]},
+             "current":{"sectionOrder":["custom:b","custom:a"],"sections":[
+              {"id":"a","name":"草稿","itemKeys":["codex:thread:local:other"]},
+              {"id":"b","name":"画布工作组","itemKeys":["codex:project:other","codex:thread:remote:other",
+               "codex:thread:local:22345678-abcd-4def-abcd-456789012345",
+               "codex:thread:local:12345678-abcd-4def-abcd-456789012345",
+               "codex:thread:local:12345678-abcd-4def-abcd-456789012345"]}]}}
+            """;
+        var groups = SidebarGroups.Parse([layout], groupChats);
+        Verify(groups.Items.Select(g => g.Id).SequenceEqual(["b","a"]), "sidebar order and account filtering");
+        Verify(groups.Items[0].Chats.Select(s => s.Id).SequenceEqual([notes,paper]),
+            "respect manual thread order, ignore folders, remote items, duplicates and unrelated same-directory chats");
+        dock = new Dock([], s => link = s, CancellationToken.None, groupChats, index, groups);
+        using var projectHost = new WindowHost(parent.Handle, dock);
+        Click(dock.Projects);
+        Picture("projects.png");
+        Verify(dock.Choices.Items.Count == 2 && dock.Choices.Items[0] is Row { BlueDot: true } topGroup
+            && topGroup.Badge.StartsWith("2 条"), "group shows correct count and unread marker");
+        Verify(dock.Tabs.Children.Cast<Button>().All(b => ((StackPanel)b.Content).DesiredSize.Width <= b.ActualWidth - 2),
+            "default width fits all tabs");
+        Click(dock.New);
+        dock.Query.Text = "查看 画布 的项目对话";
+        Verify(dock.Choices.Items.Count == 1 && JumpLogic.Parse("项目组 画布", Mode.New) == ("画布", Mode.Projects),
+            "group commands search sidebar names");
+        Click(dock.Send);
+        Picture("project-chats.png");
+        Verify(link == "" && dock.Choices.Items.Cast<Row>().Select(r => r.Target).SequenceEqual([notes, paper])
+            && dock.BackToProjects.Visibility == Visibility.Visible, "open cross-directory group without navigating");
+        dock.Query.Text = "查看最近";
+        Verify(dock.Choices.Items.Count == 1 && ((Row)dock.Choices.Items[0]).Target == notes,
+            "literal command words in group titles");
+        Click(dock.BackToProjects);
+        Verify(dock.Query.Text == "画布" && dock.Choices.Items.Count == 1, "back restores group filter");
+        Click(dock.Send);
+        dock.Query.Text = "整理";
+        Click(dock.Send);
+        Verify(link == "codex://threads/" + paper && dock.BackToProjects.Visibility == Visibility.Collapsed,
+            "open existing group chat and clear scope");
+        projectHost.Dispose();
 
         // Exercise the real owned HWND destruction and re-creation path
         // with two disposable, off-screen owners, never the user's window.

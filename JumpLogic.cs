@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace QuickDock;
 
 internal sealed record Project(string Label, string Path);
-internal enum Mode { New, Recent, Running, Completed }
+internal enum Mode { New, Projects, Recent, Running, Completed }
 
 internal static class JumpLogic
 {
@@ -16,6 +16,7 @@ internal static class JumpLogic
     private const string ActionPattern =
         @"(?<running> (?:正在运行|运行中|进行中|正在执行|执行中|活跃) (?:的?" + Conversation + @")? )
         | (?<completed> (?:已完成(?:但?未读)?|完成了|未读|蓝点) (?:的?" + Conversation + @")? )
+        | (?<projects> 项目组 (?:的?" + Conversation + @")? | 项目 的? " + Conversation + @" )
         | (?<recent> (?:最近|最新|上次|上一个|上一条) (?:的?(?:一[条个])?" + Conversation + @")? )
         | (?<new> (?:新开|新建|创建|开启?|建)? (?:一?[个条])? 新的?" + Conversation + @"
                 | (?:新开|新建|创建|开启?) (?:一?[个条])? " + Conversation + @"
@@ -48,6 +49,7 @@ internal static class JumpLogic
             query = query.Remove(action.Index, action.Length).Trim().TrimEnd('，', ',').Trim();
             fallback = action.Groups["running"].Success ? Mode.Running
                      : action.Groups["completed"].Success ? Mode.Completed
+                     : action.Groups["projects"].Success ? Mode.Projects
                      : action.Groups["recent"].Success ? Mode.Recent : Mode.New;
         }
         return (query.Trim('"', '\'', '“', '”', '「', '」', '『', '』'), fallback);

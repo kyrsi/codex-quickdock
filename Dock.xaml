@@ -79,13 +79,17 @@
       <Grid x:Name="Results" Visibility="Collapsed" Margin="0,0,0,3">
         <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition/><RowDefinition Height="1"/></Grid.RowDefinitions>
         <DockPanel LastChildFill="True">
+          <Button x:Name="BackToProjects" Visibility="Collapsed" DockPanel.Dock="Left" Width="26" Click="ReturnToProjects"
+                  ToolTip="返回项目组 (Esc)" AutomationProperties.Name="返回项目组">
+            <Path Style="{StaticResource Glyph}" Data="M10.5,2.5 L5,8 L10.5,13.5"/>
+          </Button>
           <Button DockPanel.Dock="Right" ToolTip="收起 (Esc)" Click="CloseList" Width="29" AutomationProperties.Name="收起">
             <Path Style="{StaticResource Glyph}" Data="M3.5,3.5 L12.5,12.5 M12.5,3.5 L3.5,12.5"/>
           </Button>
           <Button DockPanel.Dock="Right" ToolTip="刷新会话" Click="Reload" Width="29" AutomationProperties.Name="刷新会话">
             <Path Style="{StaticResource Glyph}" Data="M13.5,6 A5.9,5.9 0 1 0 13.5,10 M13.5,2 V6 H9.5"/>
           </Button>
-          <TextBlock x:Name="Heading" FontSize="14" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Heading" FontSize="14" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <ListBox x:Name="Choices" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
                  Foreground="{DynamicResource Ink}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -237,32 +241,42 @@
         </Button>
       </Grid>
       <Border Grid.Row="2" Height="1" Background="{DynamicResource Edge}"/>
-      <UniformGrid Grid.Row="3" Columns="4">
+      <Grid Grid.Row="3" x:Name="Tabs">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="3*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="2.4*"/>
+          <ColumnDefinition Width="3*"/><ColumnDefinition Width="3*"/>
+        </Grid.ColumnDefinitions>
         <Button x:Name="New" Tag="New" Click="Switch" ToolTip="按项目新建空白对话" AutomationProperties.Name="新对话">
           <StackPanel Orientation="Horizontal">
             <Path x:Name="NewGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,2 V14 M2,8 H14"/>
             <TextBlock Text="新对话"/>
           </StackPanel>
         </Button>
-        <Button x:Name="Recent" Tag="Recent" Click="Switch" ToolTip="打开最近使用的对话" AutomationProperties.Name="最近">
+        <Button Grid.Column="1" x:Name="Projects" Tag="Projects" Click="Switch" ToolTip="查看侧边栏顶部项目组中的对话" AutomationProperties.Name="项目组对话">
+          <StackPanel Orientation="Horizontal">
+            <Path x:Name="ProjectsGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M1.5,4 Q1.5,2.5 3,2.5 H6 L8,4.5 H13 Q14.5,4.5 14.5,6 V12 Q14.5,13.5 13,13.5 H3 Q1.5,13.5 1.5,12 Z"/>
+            <TextBlock Text="项目组"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="2" x:Name="Recent" Tag="Recent" Click="Switch" ToolTip="打开最近使用的对话" AutomationProperties.Name="最近">
           <StackPanel Orientation="Horizontal">
             <Path x:Name="RecentGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,1.5 A6.5,6.5 0 1 1 8,14.5 A6.5,6.5 0 1 1 8,1.5 Z M8,4.5 V8 L10.5,9.5"/>
             <TextBlock Text="最近"/>
           </StackPanel>
         </Button>
-        <Button x:Name="Running" Tag="Running" Click="Switch" ToolTip="查看运行中的对话" AutomationProperties.Name="运行中">
+        <Button Grid.Column="3" x:Name="Running" Tag="Running" Click="Switch" ToolTip="查看运行中的对话" AutomationProperties.Name="运行中">
           <StackPanel Orientation="Horizontal">
             <Path x:Name="ActiveGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M1,8 H4 L6.5,2 L9.5,14 L12,8 H15"/>
             <TextBlock Text="运行中"/>
           </StackPanel>
         </Button>
-        <Button x:Name="Completed" Tag="Completed" Click="Switch" ToolTip="已完成且仍有未读蓝点的对话" AutomationProperties.Name="已完成未读">
+        <Button Grid.Column="4" x:Name="Completed" Tag="Completed" Click="Switch" ToolTip="已完成且仍有未读蓝点的对话" AutomationProperties.Name="已完成未读">
           <StackPanel Orientation="Horizontal">
             <Path x:Name="CompletedGlyph" Margin="0,0,4,0" Style="{StaticResource Glyph}" Data="M8,1.5 A6.5,6.5 0 1 1 8,14.5 A6.5,6.5 0 1 1 8,1.5 Z M4.8,8 L7.1,10.3 L11.3,5.9"/>
             <TextBlock Text="已完成"/>
           </StackPanel>
         </Button>
-      </UniformGrid>
+      </Grid>
     </Grid>
   </Border>
   </Grid>

@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace QuickDock;
 
 internal record Row(string Primary, string Secondary, string Badge, string Tip, string Target, bool Create,
-    bool BlueDot = false);
+    bool BlueDot = false, string? GroupId = null);
 
 public partial class Dock : UserControl
 {
@@ -20,6 +20,9 @@ public partial class Dock : UserControl
     bool checking;
     long nextPoll;
     Mode preferred, action;
+    SidebarGroups sidebar = new([]);
+    string? groupId;
+    string projectFilter = "";
     bool loading, ignoreText;
     string? failure;
     DateTime refreshed;
@@ -38,13 +41,15 @@ public partial class Dock : UserControl
         : 88;
 
     internal Dock(IReadOnlyList<Project> projects, Action<string> navigate, CancellationToken token,
-        IReadOnlyList<Session>? initialSessions = null, ActivitySnapshot? initialActivity = null)
+        IReadOnlyList<Session>? initialSessions = null, ActivitySnapshot? initialActivity = null,
+        SidebarGroups? initialGroups = null)
     {
         this.projects = projects;
         discoverProjects = projects.Count == 0;
         this.navigate = navigate;
         this.token = token;
         sessions = initialSessions;
+        if (initialGroups != null) sidebar = initialGroups;
         if (initialActivity != null) activity = initialActivity;
         if (sessions != null) refreshed = DateTime.UtcNow;
         InitializeComponent();
@@ -62,20 +67,28 @@ public partial class Dock : UserControl
     void UpdateTabs(Mode mode)
     {
         action = mode;
-        foreach (var button in new[] { New, Recent, Running, Completed })
+        foreach (Button button in Tabs.Children)
         {
             var selected = (string)button.Tag == mode.ToString();
             button.Background = selected ? (Brush)Resources["Tint"] : Brushes.Transparent;
             button.Foreground = (Brush)Resources[selected ? "Accent" : "Muted"];
         }
-        Hint.Text = mode == Mode.New ? "输入项目名或指令" : "搜索项目或对话";
+        BackToProjects.Visibility = groupId == null ? Visibility.Collapsed : Visibility.Visible;
+        Hint.Text = mode switch
+        {
+            Mode.New => "输入项目名或指令",
+            Mode.Projects => groupId == null ? "搜索侧边栏项目组" : "搜索组内对话",
+            _ => "搜索项目或对话"
+        };
         Hint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void Switch(object sender, RoutedEventArgs e)
     {
         preferred = Enum.Parse<Mode>((string)((Button)sender).Tag);
-        var clean = JumpLogic.Parse(Query.Text, preferred).Query;
+        var clean = groupId == null ? JumpLogic.Parse(Query.Text, preferred).Query
+            : preferred == Mode.Projects ? projectFilter : "";
+        groupId = null;
         if (clean != Query.Text) SetText(clean);
         ShowList();
         Query.Focus();
@@ -94,14 +107,25 @@ public partial class Dock : UserControl
         if (!ignoreText) ShowList();
     }
 
+    (string Query, Mode Action) CurrentQuery() => groupId == null
+        ? JumpLogic.Parse(Query.Text, preferred) : (Query.Text.Trim(), Mode.Projects);
+
+    void ReturnToProjects(object sender, RoutedEventArgs e)
+    {
+        groupId = null;
+        SetText(projectFilter);
+        ShowList();
+        Query.Focus();
+    }
+
     void ShowList()
     {
         if (OptionsOpen) SetOptions(false);
-        var command = JumpLogic.Parse(Query.Text, preferred);
+        var command = CurrentQuery();
         UpdateTabs(command.Action);
         Results.Visibility = Visibility.Visible;
         if (action != Mode.New && !loading &&
-            DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(action == Mode.Completed ? 5 : 30))
+            DateTime.UtcNow - refreshed > TimeSpan.FromSeconds(action is Mode.Completed or Mode.Projects ? 5 : 30))
             Load();
         Populate(command.Query);
     }
@@ -126,23 +150,49 @@ public partial class Dock : UserControl
                     : "未找到项目，试试项目名或目录名。");
             return;
         }
-        var label = action switch { Mode.Recent => "最近", Mode.Completed => "已完成未读", _ => "运行中" };
+        var label = action switch
+        {
+            Mode.Recent => "最近", Mode.Completed => "已完成未读",
+            Mode.Projects => "项目组", _ => "运行中"
+        };
         if (sessions == null || failure != null)
         {
             Present([], label, failure ?? "正在从本机 Codex 读取会话…");
             return;
         }
-        var filtered = new List<Row>();
-        foreach (var s in sessions)
+        var source = sessions;
+        if (action == Mode.Projects)
         {
+            if (groupId == null)
+            {
+                var rows = sidebar.Items.Where(g => g.Name.Contains(key, StringComparison.OrdinalIgnoreCase))
+                    .Select(g => new Row(g.Name, g.Chats.First().Title, $"{g.Chats.Count} 条  ›",
+                        g.Name, "group:" + g.Id, false, g.Chats.Any(activity.FinishedUnread), g.Id)).ToList();
+                Present(rows, $"项目组 · {rows.Count}", sidebar.Error ?? (key.Length == 0
+                    ? "顶部项目组中暂无本地对话。" : "没有匹配的项目组。"));
+                return;
+            }
+            var group = sidebar.Items.FirstOrDefault(g => g.Id == groupId);
+            if (group == null)
+            {
+                Present([], label, sidebar.Error ?? "此组已移除或已无本地对话，请返回项目组。");
+                return;
+            }
+            label = group.Name;
+            source = group.Chats;
+        }
+        var filtered = new List<Row>();
+        foreach (var s in source)
+        {
+            var cwd = NormalizePath(s.Cwd);
+            if (groupId != null && !s.Title.Contains(key, StringComparison.OrdinalIgnoreCase)) continue;
             var running = activity.Running(s);
             if (action == Mode.Running && !running) continue;
             var blueDot = activity.FinishedUnread(s);
             if (action == Mode.Completed && !blueDot) continue;
-            var cwd = NormalizePath(s.Cwd);
             var project = projects.FirstOrDefault(p => NormalizePath(p.Path).Equals(cwd, StringComparison.OrdinalIgnoreCase));
             var name = project?.Label ?? Path.GetFileName(cwd);
-            if (key.Length > 0 && !(project != null && matched.Contains(project))
+            if (groupId == null && key.Length > 0 && !(project != null && matched.Contains(project))
                 && !name.Contains(key, StringComparison.OrdinalIgnoreCase)
                 && !s.Title.Contains(key, StringComparison.OrdinalIgnoreCase)) continue;
             var title = string.IsNullOrWhiteSpace(s.Title) ? "未命名对话" : s.Title;
@@ -178,7 +228,8 @@ public partial class Dock : UserControl
             if (loading) heading += " · 刷新中";
         }
         Present(filtered, heading, message);
-        if (action == Mode.Running)
+        if (groupId != null) Heading.ToolTip = heading;
+        else if (action == Mode.Running)
             Heading.ToolTip = activity.Error ?? $"每两秒检查当前列表。{activity.Unconfirmed} 条缺少开始时间或早于本次系统启动的记录未计入。";
         else if (action == Mode.Completed)
             Heading.ToolTip = "只显示最后一轮已完成，且 Codex 仍标为未读的本地对话。";
@@ -209,7 +260,7 @@ public partial class Dock : UserControl
         try
         {
             var list = await SessionSource.LoadAsync(token);
-            activity = await Task.Run(() => ActivityIndex.Read(list, token), token);
+            (activity, sidebar) = await Task.Run(() => (ActivityIndex.Read(list, token), SidebarGroups.Read(list)), token);
             sessions = list;
             if (discoverProjects)
             {
@@ -228,7 +279,7 @@ public partial class Dock : UserControl
         }
         finally { loading = false; }
         if (!token.IsCancellationRequested && Results.Visibility == Visibility.Visible && (action != Mode.New || discoverProjects))
-            Populate(JumpLogic.Parse(Query.Text, preferred).Query);
+            Populate(CurrentQuery().Query);
     }
 
     internal async void RefreshActivity()
@@ -257,7 +308,7 @@ public partial class Dock : UserControl
             if (list != sessions || loading || token.IsCancellationRequested) return;
             activity = snapshot;
             if (action == Mode.Running && Results.Visibility == Visibility.Visible)
-                Populate(JumpLogic.Parse(Query.Text, preferred).Query);
+                Populate(CurrentQuery().Query);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { checking = false; }
@@ -287,6 +338,16 @@ public partial class Dock : UserControl
 
     void Open(Row item)
     {
+        if (item.GroupId != null)
+        {
+            projectFilter = CurrentQuery().Query;
+            groupId = item.GroupId;
+            preferred = Mode.Projects;
+            SetText("");
+            ShowList();
+            Query.Focus();
+            return;
+        }
         if (item.Create && !Directory.Exists(item.Target))
         {
             Heading.Text = "项目目录不可用，请检查路径";
@@ -296,6 +357,7 @@ public partial class Dock : UserControl
         {
             navigate(item.Create ? JumpLogic.NewLink(item.Target) : JumpLogic.ThreadLink(item.Target));
             if (item.BlueDot) refreshed = DateTime.MinValue;
+            groupId = null;
             SetText("");
             preferred = Mode.New;
             UpdateTabs(preferred);
@@ -326,7 +388,9 @@ public partial class Dock : UserControl
             }
             return;
         }
-        if (e.Key is Key.Escape) CloseResults();
+        if (e.Key == Key.Escape && groupId != null && Results.Visibility == Visibility.Visible)
+            ReturnToProjects(sender, e);
+        else if (e.Key == Key.Escape) CloseResults();
         else if (e.OriginalSource is Button) return;
         else if (e.Key is Key.Enter) Go(sender, e);
         else if (e.Key is Key.Up or Key.Down)
@@ -384,8 +448,13 @@ public partial class Dock : UserControl
     void UpdateWidth()
     {
         WidthValue.Text = panelWidth.ToString();
-        var icons = panelWidth >= 296 ? Visibility.Visible : Visibility.Collapsed;
-        NewGlyph.Visibility = RecentGlyph.Visibility = ActiveGlyph.Visibility = CompletedGlyph.Visibility = icons;
+        var icons = panelWidth >= 328 ? Visibility.Visible : Visibility.Collapsed;
+        NewGlyph.Visibility = ProjectsGlyph.Visibility = RecentGlyph.Visibility = ActiveGlyph.Visibility = CompletedGlyph.Visibility = icons;
+        foreach (Button button in Tabs.Children)
+        {
+            button.FontSize = panelWidth < 240 ? 13 : 14;
+            button.Padding = new Thickness(1, 2, 1, 2);
+        }
         Narrow.IsEnabled = panelWidth > Narrowest;
         Widen.IsEnabled = panelWidth < Widest;
     }
